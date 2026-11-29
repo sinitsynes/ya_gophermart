@@ -122,10 +122,10 @@ func TestLogin(t *testing.T) {
 		},
 		{
 			name:     "NOT FOUND",
-			userErr:  service.ErrUserNotFound,
+			userErr:  service.ErrInvalidCredentials,
 			login:    "ghost",
 			password: "whatever",
-			wantErr:  service.ErrUserNotFound,
+			wantErr:  service.ErrInvalidCredentials,
 		},
 		{
 			name:     "WRONG PASSWORD",

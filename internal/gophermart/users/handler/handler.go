@@ -93,11 +93,11 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	token, authErr := h.userController.Login(ctx, input.Login, input.Password)
 	if authErr != nil {
 		switch {
-		case errors.Is(authErr, service.ErrInvalidPassword):
-			http.Error(w, "Неверные учетные данные", http.StatusUnauthorized)
+		case errors.Is(authErr, service.ErrInvalidCredentials):
+			http.Error(w, "Неверный логин", http.StatusUnauthorized)
 		default:
 			h.logger.ErrorContext(ctx, "auth error", "err", authErr)
-			http.Error(w, "Ошибка аутентификации", http.StatusInternalServerError)
+			http.Error(w, "Ошибка аутентификации", http.StatusUnauthorized)
 		}
 		return
 	}

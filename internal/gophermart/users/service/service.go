@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
@@ -14,9 +15,9 @@ import (
 )
 
 var (
-	ErrUserNotFound      = repoErr.ErrNotFound
-	ErrUserAlreadyExists = repoErr.ErrAlreadyExists
-	ErrInvalidToken      = errors.New("invalid token")
+	ErrInvalidCredentials = repoErr.ErrNotFound
+	ErrUserAlreadyExists  = repoErr.ErrAlreadyExists
+	ErrInvalidToken       = errors.New("invalid token")
 )
 
 type Claims struct {
@@ -66,6 +67,9 @@ func (s *Service) Login(ctx context.Context, login string, password string) (str
 
 func (s *Service) generateToken(user model.User, secretKey config.AuthSecretKey) (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
+		},
 		Login: user.Login,
 	})
 	tokenString, err := token.SignedString([]byte(secretKey))

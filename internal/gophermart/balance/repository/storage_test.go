@@ -168,7 +168,7 @@ func TestCreateWithdrawal(t *testing.T) { //nolint:paralleltest
 			list, err := repo.GetWithdrawalsByUser(ctx, userID)
 			require.NoError(t, err)
 			require.Len(t, list, 1)
-			assert.InDelta(t, test.want.Order, list[0].Order, 0.001)
+			assert.Equal(t, test.want.Order, list[0].Order)
 			assert.InDelta(t, test.want.Sum, list[0].Sum, 0.001)
 			assert.False(t, list[0].ProcessedAt.IsZero())
 		})
