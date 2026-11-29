@@ -1,4 +1,4 @@
-FROM golang:1.26.0-alpine
+FROM golang:1.27.0-alpine
 
 WORKDIR /app
 RUN go install github.com/air-verse/air@latest
