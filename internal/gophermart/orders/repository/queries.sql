@@ -20,6 +20,13 @@ FROM orders o
 LEFT JOIN order_accruals oa ON o.id = oa.order_id
 WHERE o.number = @number;
 
+
+-- name: GetPendingOrders :many
+SELECT o.id, o.user_id, o.number, o.status, oa.accrual, o.uploaded_at
+FROM orders o
+LEFT JOIN order_accruals oa ON o.id = oa.order_id
+WHERE o.status in (1, 2);
+
 -- name: UpdateOrderStatuses :exec
 UPDATE orders AS o
 SET status = upd.status
@@ -36,7 +43,7 @@ SET accrual = CASE WHEN upd.has_accrual THEN upd.accrual ELSE oa.accrual END
 FROM (
     SELECT
         UNNEST(@order_ids::int[]) AS order_id,
-        UNNEST(@accruals::real[]) AS accrual,
+        UNNEST(@accruals::numeric[]) AS accrual,
         UNNEST(@has_accrual::boolean[]) AS has_accrual
 ) AS upd
 WHERE oa.order_id = upd.order_id;

@@ -30,7 +30,15 @@ func NewHandler(userController UserController, logger *slog.Logger) *Handler {
 }
 
 func (h *Handler) RegisterUser(w http.ResponseWriter, r *http.Request) {
-	bodyBytes, _ := io.ReadAll(r.Body)
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "Ошибка чтения тела запроса", http.StatusBadRequest)
+		return
+	}
 	input := new(model.UserInput)
 	if errUnmarshal := json.Unmarshal(bodyBytes, input); errUnmarshal != nil {
 		http.Error(w, "Ошибка декодирования запроса", http.StatusBadRequest)
@@ -39,8 +47,12 @@ func (h *Handler) RegisterUser(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	_, createErr := h.userController.CreateUser(ctx, *input)
 	if createErr != nil {
-		if errors.Is(createErr, service.ErrUserAlreadyExists) {
+		switch {
+		case errors.Is(createErr, service.ErrUserAlreadyExists):
 			http.Error(w, "Логин уже занят", http.StatusConflict)
+			return
+		case errors.Is(createErr, service.ErrPasswordTooLong):
+			http.Error(w, "Пароль слишком длинный", http.StatusBadRequest)
 			return
 		}
 		h.logger.ErrorContext(ctx, "register error", "err", createErr)
@@ -58,12 +70,20 @@ func (h *Handler) RegisterUser(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	w.Header().Set("Authorization", token)
+	w.Header().Set("Authorization", "Bearer "+token)
 	w.WriteHeader(http.StatusOK)
 }
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
-	bodyBytes, _ := io.ReadAll(r.Body)
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "Ошибка чтения тела запроса", http.StatusBadRequest)
+		return
+	}
 	input := new(model.UserInput)
 	if errUnmarshal := json.Unmarshal(bodyBytes, input); errUnmarshal != nil {
 		http.Error(w, "Ошибка декодирования запроса", http.StatusBadRequest)
@@ -81,7 +101,6 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	w.Header().Set("Authorization", token)
+	w.Header().Set("Authorization", "Bearer "+token)
 	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(token)) //nolint:errcheck,gosec
 }

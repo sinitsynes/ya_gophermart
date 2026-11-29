@@ -12,6 +12,6 @@ type OrderWithdrawal struct {
 	ID          int32
 	UserID      int32
 	Number      string
-	Sum         float32
+	Sum         float64
 	ProcessedAt time.Time
 }

@@ -17,7 +17,7 @@ VALUES ($1, $2, $3)
 type CreateWithdrawalParams struct {
 	UserID int32
 	Number string
-	Sum    float32
+	Sum    float64
 }
 
 func (q *Queries) CreateWithdrawal(ctx context.Context, arg CreateWithdrawalParams) error {
@@ -40,17 +40,17 @@ SELECT
             FROM order_withdrawals w
             WHERE w.user_id = $1
         ), 0)
-    )::real AS current,
+    )::NUMERIC(15, 2) AS current,
     COALESCE((
         SELECT SUM(w.sum)
         FROM order_withdrawals w
         WHERE w.user_id = $1
-    ), 0)::real AS withdrawn
+    ), 0)::NUMERIC(15, 2) AS withdrawn
 `
 
 type GetBalanceByUserRow struct {
-	Current   float32
-	Withdrawn float32
+	Current   float64
+	Withdrawn float64
 }
 
 func (q *Queries) GetBalanceByUser(ctx context.Context, userID int32) (GetBalanceByUserRow, error) {
@@ -91,4 +91,13 @@ func (q *Queries) GetWithdrawalsByUser(ctx context.Context, userID int32) ([]Ord
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockUserBalance = `-- name: LockUserBalance :exec
+SELECT pg_advisory_xact_lock(hashtextextended('balance:' || $1::text, 0))
+`
+
+func (q *Queries) LockUserBalance(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, lockUserBalance, userID)
+	return err
 }

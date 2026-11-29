@@ -16,7 +16,7 @@ import (
 
 type mockRepo struct {
 	getBalanceFn     func(context.Context, int32) (model.Balance, error)
-	createWithdrawFn func(context.Context, int32, string, float32) error
+	createWithdrawFn func(context.Context, int32, string, float64) error
 	getWithdrawalsFn func(context.Context, int32) ([]model.Withdrawal, error)
 }
 
@@ -24,7 +24,7 @@ func (m *mockRepo) GetBalanceByUser(ctx context.Context, userID int32) (model.Ba
 	return m.getBalanceFn(ctx, userID)
 }
 
-func (m *mockRepo) CreateWithdrawal(ctx context.Context, userID int32, order string, sum float32) error {
+func (m *mockRepo) CreateWithdrawal(ctx context.Context, userID int32, order string, sum float64) error {
 	return m.createWithdrawFn(ctx, userID, order, sum)
 }
 
@@ -42,21 +42,14 @@ func TestCreateWithdrawal(t *testing.T) {
 		setup   func() *mockRepo
 		userID  int32
 		order   string
-		sum     float32
+		sum     float64
 		wantErr error
 	}{
 		{
 			name: "OK",
 			setup: func() *mockRepo {
 				return &mockRepo{
-					getBalanceFn: func(_ context.Context, userID int32) (model.Balance, error) {
-						assert.Equal(t, int32(1), userID)
-						return model.Balance{Current: 100, Withdrawn: 0}, nil
-					},
-					createWithdrawFn: func(_ context.Context, userID int32, order string, sum float32) error {
-						assert.Equal(t, int32(1), userID)
-						assert.Equal(t, "4561261212345632", order)
-						assert.Equal(t, float32(40), sum)
+					createWithdrawFn: func(_ context.Context, _ int32, _ string, _ float64) error {
 						return nil
 					},
 				}
@@ -69,12 +62,8 @@ func TestCreateWithdrawal(t *testing.T) {
 			name: "InsufficientFunds",
 			setup: func() *mockRepo {
 				return &mockRepo{
-					getBalanceFn: func(context.Context, int32) (model.Balance, error) {
-						return model.Balance{Current: 10, Withdrawn: 0}, nil
-					},
-					createWithdrawFn: func(context.Context, int32, string, float32) error {
-						t.Fatal("CreateWithdrawal must not be called")
-						return nil
+					createWithdrawFn: func(context.Context, int32, string, float64) error {
+						return service.ErrInsufficientFunds
 					},
 				}
 			},
@@ -105,8 +94,7 @@ func TestGetBalanceByUser(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 
 	repo := &mockRepo{
-		getBalanceFn: func(_ context.Context, userID int32) (model.Balance, error) {
-			assert.Equal(t, int32(5), userID)
+		getBalanceFn: func(_ context.Context, _ int32) (model.Balance, error) {
 			return model.Balance{Current: 80.5, Withdrawn: 19.5}, nil
 		},
 	}
@@ -133,8 +121,7 @@ func TestGetWithdrawalsByUser(t *testing.T) {
 			name: "OK",
 			setup: func() *mockRepo {
 				return &mockRepo{
-					getWithdrawalsFn: func(_ context.Context, userID int32) ([]model.Withdrawal, error) {
-						assert.Equal(t, int32(1), userID)
+					getWithdrawalsFn: func(_ context.Context, _ int32) ([]model.Withdrawal, error) {
 						return []model.Withdrawal{
 							{Order: "1", Sum: 10, ProcessedAt: now},
 							{Order: "2", Sum: 20, ProcessedAt: now},

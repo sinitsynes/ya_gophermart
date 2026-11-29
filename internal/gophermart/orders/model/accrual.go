@@ -1,6 +1,9 @@
 package model
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 type AccrualStatus int
 
@@ -21,9 +24,9 @@ const (
 )
 
 type Accrual struct {
-	Order  string   `json:"order"`
-	Status string   `json:"status"`
-	Points *float32 `json:"accrual,omitempty"`
+	Order  string        `json:"order"`
+	Status AccrualStatus `json:"status"`
+	Points *float64      `json:"accrual,omitempty"`
 }
 
 func (a AccrualStatus) String() string {
@@ -43,6 +46,19 @@ func (a AccrualStatus) String() string {
 	}
 }
 
+func (a AccrualStatus) MarshalJSON() ([]byte, error) {
+	return []byte(`"` + a.String() + `"`), nil
+}
+
+func (a *AccrualStatus) UnmarshalJSON(data []byte) error {
+	var raw string
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*a = ParseAccrualStatus(raw)
+	return nil
+}
+
 func AccrualStatusToInt32(status AccrualStatus) int32 {
 	switch strings.ToUpper(status.String()) {
 	case AccrualStatusRegistered:
@@ -55,5 +71,37 @@ func AccrualStatusToInt32(status AccrualStatus) int32 {
 		return int32(AccrualProcessed)
 	default:
 		return int32(AccrualUnknown)
+	}
+}
+
+func AccrualStatusToOrderStatus(status AccrualStatus) OrderStatus {
+	switch status {
+	case AccrualRegistered:
+		return OrderNew
+	case AccrualProcessing:
+		return OrderProcessing
+	case AccrualInvalid:
+		return OrderInvalid
+	case AccrualProcessed:
+		return OrderProcessed
+	case AccrualUnknown:
+		return OrderUnknown
+	default:
+		return OrderUnknown
+	}
+}
+
+func ParseAccrualStatus(status string) AccrualStatus {
+	switch strings.ToUpper(status) {
+	case AccrualStatusRegistered:
+		return AccrualRegistered
+	case AccrualStatusProcessing:
+		return AccrualProcessing
+	case AccrualStatusInvalid:
+		return AccrualInvalid
+	case AccrualStatusProcessed:
+		return AccrualProcessed
+	default:
+		return AccrualUnknown
 	}
 }

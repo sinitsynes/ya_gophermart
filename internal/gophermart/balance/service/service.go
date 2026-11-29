@@ -7,17 +7,18 @@ import (
 
 	repoErr "github.com/sinitsynes/ya_gophermart/internal/err/repository"
 	"github.com/sinitsynes/ya_gophermart/internal/gophermart/balance/model"
+	"github.com/sinitsynes/ya_gophermart/internal/gophermart/balance/repository"
 )
 
 var (
-	ErrInsufficientFunds = errors.New("insufficient funds")
+	ErrInsufficientFunds = repository.ErrInsufficientFunds
 	ErrNoWithdrawals     = errors.New("no withdrawals")
 )
 
 type Repository interface {
-	CreateWithdrawal(context.Context, int32, string, float32) error
-	GetBalanceByUser(context.Context, int32) (model.Balance, error)
-	GetWithdrawalsByUser(context.Context, int32) ([]model.Withdrawal, error)
+	CreateWithdrawal(ctx context.Context, userID int32, order string, sum float64) error
+	GetBalanceByUser(ctx context.Context, userID int32) (model.Balance, error)
+	GetWithdrawalsByUser(ctx context.Context, userID int32) ([]model.Withdrawal, error)
 }
 
 type Service struct {
@@ -29,14 +30,7 @@ func NewService(repo Repository, logger *slog.Logger) *Service {
 	return &Service{repo: repo, logger: logger}
 }
 
-func (s *Service) CreateWithdrawal(ctx context.Context, userID int32, order string, sum float32) error {
-	current, err := s.repo.GetBalanceByUser(ctx, userID)
-	if err != nil {
-		return err
-	}
-	if current.Current < sum {
-		return ErrInsufficientFunds
-	}
+func (s *Service) CreateWithdrawal(ctx context.Context, userID int32, order string, sum float64) error {
 	return s.repo.CreateWithdrawal(ctx, userID, order, sum)
 }
 

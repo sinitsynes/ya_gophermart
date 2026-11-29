@@ -7,17 +7,12 @@ import (
 
 	repoErr "github.com/sinitsynes/ya_gophermart/internal/err/repository"
 	"github.com/sinitsynes/ya_gophermart/internal/gophermart/orders/model"
-	users "github.com/sinitsynes/ya_gophermart/internal/gophermart/users/model"
 )
 
 var (
 	ErrOrderAlreadyExists = repoErr.ErrAlreadyExists
 	ErrNoOrders           = repoErr.ErrNotFound
 )
-
-type UserRepository interface {
-	GetUserByLogin(context.Context, string) (users.User, error)
-}
 
 type Repository interface {
 	GetOrdersByUserID(context.Context, int32) ([]model.Order, error)
@@ -27,15 +22,13 @@ type Repository interface {
 
 type Service struct {
 	repo           Repository
-	userRepo       UserRepository
 	accrualService *AccrualService
 	logger         *slog.Logger
 }
 
-func NewService(orderRepo Repository, userRepo UserRepository, accrual *AccrualService, logger *slog.Logger) *Service {
+func NewService(orderRepo Repository, accrual *AccrualService, logger *slog.Logger) *Service {
 	return &Service{
 		repo:           orderRepo,
-		userRepo:       userRepo,
 		accrualService: accrual,
 		logger:         logger,
 	}
@@ -53,7 +46,7 @@ func (s *Service) CreateOrder(ctx context.Context, order model.CreateOrder) (mod
 		}
 		return model.Order{}, err
 	}
-	go s.accrualService.EnqueueOrder(created.ID, created.Number)
+	go s.accrualService.EnqueueOrder(context.Background(), created.ID, created.Number)
 	return created, nil
 }
 

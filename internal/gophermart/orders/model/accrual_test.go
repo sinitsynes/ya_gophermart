@@ -60,7 +60,7 @@ func TestAccrualStatusToInt32(t *testing.T) {
 func TestAccrualJSON(t *testing.T) {
 	t.Parallel()
 
-	points := float32(500.5)
+	points := float64(500.5)
 
 	tests := []struct {
 		name string
@@ -72,7 +72,7 @@ func TestAccrualJSON(t *testing.T) {
 			in:   `{"order":"123","status":"PROCESSED","accrual":500.5}`,
 			want: model.Accrual{
 				Order:  "123",
-				Status: model.AccrualStatusProcessed,
+				Status: model.AccrualProcessed,
 				Points: &points,
 			},
 		},
@@ -81,7 +81,7 @@ func TestAccrualJSON(t *testing.T) {
 			in:   `{"order":"123","status":"PROCESSING"}`,
 			want: model.Accrual{
 				Order:  "123",
-				Status: model.AccrualStatusProcessing,
+				Status: model.AccrualProcessing,
 			},
 		},
 	}
@@ -99,7 +99,7 @@ func TestAccrualJSON(t *testing.T) {
 				return
 			}
 			require.NotNil(t, got.Points)
-			assert.Equal(t, *test.want.Points, *got.Points)
+			assert.InDelta(t, *test.want.Points, *got.Points, 0.001)
 		})
 	}
 }

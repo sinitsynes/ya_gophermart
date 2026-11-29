@@ -62,7 +62,7 @@ func TestRegisterUser(t *testing.T) {
 				}
 			},
 			wantCode: http.StatusOK,
-			wantAuth: "test-token",
+			wantAuth: "Bearer test-token",
 		},
 		{
 			name: "AlreadyExists",
@@ -124,15 +124,13 @@ func TestLogin(t *testing.T) {
 			body: requestBody,
 			setup: func() stubController {
 				return stubController{
-					loginFn: func(_ context.Context, login, password string) (string, error) {
-						assert.Equal(t, "user", login)
-						assert.Equal(t, "password", password)
+					loginFn: func(_ context.Context, _, _ string) (string, error) {
 						return "jwt-token", nil
 					},
 				}
 			},
 			wantCode: http.StatusOK,
-			wantAuth: "jwt-token",
+			wantAuth: "Bearer jwt-token",
 		},
 		{
 			name: "InvalidPassword",

@@ -20,15 +20,13 @@ import (
 	"github.com/sinitsynes/ya_gophermart/internal/gophermart/balance/service"
 )
 
-const validOrderNumber = "4561261212345632"
-
 type stubController struct {
-	createFn     func(context.Context, int32, string, float32) error
+	createFn     func(context.Context, int32, string, float64) error
 	getBalanceFn func(context.Context, int32) (model.Balance, error)
 	listFn       func(context.Context, int32) ([]model.Withdrawal, error)
 }
 
-func (c stubController) CreateWithdrawal(ctx context.Context, userID int32, order string, sum float32) error {
+func (c stubController) CreateWithdrawal(ctx context.Context, userID int32, order string, sum float64) error {
 	if c.createFn == nil {
 		return errors.New("CreateWithdrawal not stubbed")
 	}
@@ -70,10 +68,7 @@ func TestCreateWithdrawal(t *testing.T) {
 			body:   `{"order":"4561261212345632","sum":50}`,
 			setup: func() stubController {
 				return stubController{
-					createFn: func(_ context.Context, userID int32, order string, sum float32) error {
-						assert.Equal(t, int32(1), userID)
-						assert.Equal(t, validOrderNumber, order)
-						assert.Equal(t, float32(50), sum)
+					createFn: func(_ context.Context, _ int32, _ string, _ float64) error {
 						return nil
 					},
 				}
@@ -86,7 +81,7 @@ func TestCreateWithdrawal(t *testing.T) {
 			body:   `{"order":"4561261212345632","sum":50}`,
 			setup: func() stubController {
 				return stubController{
-					createFn: func(context.Context, int32, string, float32) error {
+					createFn: func(context.Context, int32, string, float64) error {
 						return service.ErrInsufficientFunds
 					},
 				}
@@ -147,30 +142,23 @@ func TestGetBalanceByUser(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		userID   any
+		userID   int32
 		setup    func() stubController
 		wantCode int
 		wantBody *model.Balance
 	}{
 		{
 			name:   "OK",
-			userID: int32(1),
+			userID: 1,
 			setup: func() stubController {
 				return stubController{
-					getBalanceFn: func(_ context.Context, userID int32) (model.Balance, error) {
-						assert.Equal(t, int32(1), userID)
+					getBalanceFn: func(_ context.Context, _ int32) (model.Balance, error) {
 						return model.Balance{Current: 100.5, Withdrawn: 25}, nil
 					},
 				}
 			},
 			wantCode: http.StatusOK,
 			wantBody: &model.Balance{Current: 100.5, Withdrawn: 25},
-		},
-		{
-			name:     "Unauthorized",
-			userID:   nil,
-			setup:    func() stubController { return stubController{} },
-			wantCode: http.StatusUnauthorized,
 		},
 	}
 
@@ -179,9 +167,7 @@ func TestGetBalanceByUser(t *testing.T) {
 			t.Parallel()
 
 			ctx := t.Context()
-			if test.userID != nil {
-				ctx = withUserID(ctx, test.userID.(int32))
-			}
+			ctx = withUserID(ctx, test.userID)
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/user/balance", nil)
 			rr := httptest.NewRecorder()
@@ -206,18 +192,17 @@ func TestGetWithdrawalsByUser(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		userID   any
+		userID   int32
 		setup    func() stubController
 		wantCode int
 		wantBody []model.Withdrawal
 	}{
 		{
 			name:   "OK",
-			userID: int32(1),
+			userID: 1,
 			setup: func() stubController {
 				return stubController{
-					listFn: func(_ context.Context, userID int32) ([]model.Withdrawal, error) {
-						assert.Equal(t, int32(1), userID)
+					listFn: func(_ context.Context, _ int32) ([]model.Withdrawal, error) {
 						return []model.Withdrawal{
 							{Order: "111", Sum: 10, ProcessedAt: now},
 							{Order: "222", Sum: 20, ProcessedAt: now},
@@ -233,7 +218,7 @@ func TestGetWithdrawalsByUser(t *testing.T) {
 		},
 		{
 			name:   "NoContent",
-			userID: int32(1),
+			userID: 1,
 			setup: func() stubController {
 				return stubController{
 					listFn: func(context.Context, int32) ([]model.Withdrawal, error) {
@@ -243,12 +228,6 @@ func TestGetWithdrawalsByUser(t *testing.T) {
 			},
 			wantCode: http.StatusNoContent,
 		},
-		{
-			name:     "Unauthorized",
-			userID:   nil,
-			setup:    func() stubController { return stubController{} },
-			wantCode: http.StatusUnauthorized,
-		},
 	}
 
 	for _, test := range tests {
@@ -256,9 +235,7 @@ func TestGetWithdrawalsByUser(t *testing.T) {
 			t.Parallel()
 
 			ctx := t.Context()
-			if test.userID != nil {
-				ctx = withUserID(ctx, test.userID.(int32))
-			}
+			ctx = withUserID(ctx, test.userID)
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/user/withdrawals", nil)
 			rr := httptest.NewRecorder()

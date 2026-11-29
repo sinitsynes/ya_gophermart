@@ -13,7 +13,6 @@ import (
 	repoErr "github.com/sinitsynes/ya_gophermart/internal/err/repository"
 	"github.com/sinitsynes/ya_gophermart/internal/gophermart/orders/model"
 	"github.com/sinitsynes/ya_gophermart/internal/gophermart/orders/service"
-	users "github.com/sinitsynes/ya_gophermart/internal/gophermart/users/model"
 )
 
 type mockOrderRepo struct {
@@ -34,17 +33,11 @@ func (m *mockOrderRepo) GetOrdersByUserID(ctx context.Context, userID int32) ([]
 	return m.getByUserFn(ctx, userID)
 }
 
-type mockUserRepo struct{}
-
-func (mockUserRepo) GetUserByLogin(context.Context, string) (users.User, error) {
-	return users.User{}, errors.New("not used")
-}
-
 func newTestService(t *testing.T, repo service.Repository) *service.Service {
 	t.Helper()
 	logger := slog.New(slog.DiscardHandler)
-	accrual := service.NewAccrualService(nil, "http://localhost")
-	return service.NewService(repo, mockUserRepo{}, accrual, logger)
+	accrual := service.NewAccrualService(nil, "http://localhost", logger)
+	return service.NewService(repo, accrual, logger)
 }
 
 func TestCreateOrder(t *testing.T) {
@@ -131,8 +124,7 @@ func TestCreateOrder(t *testing.T) {
 			svc := newTestService(t, test.setup())
 			got, err := svc.CreateOrder(ctx, test.input)
 			if test.wantErr != nil {
-				require.Error(t, err)
-				assert.ErrorIs(t, err, test.wantErr)
+				require.ErrorIs(t, err, test.wantErr)
 				if errors.Is(test.wantErr, service.ErrOrderAlreadyExists) {
 					assert.Equal(t, test.want, got)
 				}

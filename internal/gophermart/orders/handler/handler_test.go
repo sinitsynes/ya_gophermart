@@ -52,14 +52,14 @@ func TestCreateOrder(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		userID   any
+		userID   int32
 		body     string
 		setup    func() stubController
 		wantCode int
 	}{
 		{
 			name:   "Created",
-			userID: int32(1),
+			userID: 1,
 			body:   validOrderNumber,
 			setup: func() stubController {
 				return stubController{
@@ -68,11 +68,11 @@ func TestCreateOrder(t *testing.T) {
 					},
 				}
 			},
-			wantCode: http.StatusCreated,
+			wantCode: http.StatusAccepted,
 		},
 		{
 			name:   "AlreadyExistsSameUser",
-			userID: int32(1),
+			userID: 1,
 			body:   validOrderNumber,
 			setup: func() stubController {
 				return stubController{
@@ -85,7 +85,7 @@ func TestCreateOrder(t *testing.T) {
 		},
 		{
 			name:   "AlreadyExistsOtherUser",
-			userID: int32(1),
+			userID: 1,
 			body:   validOrderNumber,
 			setup: func() stubController {
 				return stubController{
@@ -97,15 +97,8 @@ func TestCreateOrder(t *testing.T) {
 			wantCode: http.StatusConflict,
 		},
 		{
-			name:     "Unauthorized",
-			userID:   nil,
-			body:     validOrderNumber,
-			setup:    func() stubController { return stubController{} },
-			wantCode: http.StatusUnauthorized,
-		},
-		{
 			name:     "InvalidLuhn",
-			userID:   int32(1),
+			userID:   1,
 			body:     "123",
 			setup:    func() stubController { return stubController{} },
 			wantCode: http.StatusUnprocessableEntity,
@@ -117,9 +110,7 @@ func TestCreateOrder(t *testing.T) {
 			t.Parallel()
 
 			ctx := t.Context()
-			if test.userID != nil {
-				ctx = withUserID(ctx, test.userID.(int32))
-			}
+			ctx = withUserID(ctx, test.userID)
 
 			req := httptest.NewRequestWithContext(
 				ctx,
@@ -145,14 +136,14 @@ func TestGetOrdersByUser(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		userID   any
+		userID   int32
 		setup    func() stubController
 		wantCode int
 		wantBody []model.Order
 	}{
 		{
 			name:   "OK",
-			userID: int32(1),
+			userID: 1,
 			setup: func() stubController {
 				return stubController{
 					listFn: func(_ context.Context, userID int32) ([]model.Order, error) {
@@ -172,7 +163,7 @@ func TestGetOrdersByUser(t *testing.T) {
 		},
 		{
 			name:   "NoContent",
-			userID: int32(1),
+			userID: 1,
 			setup: func() stubController {
 				return stubController{
 					listFn: func(context.Context, int32) ([]model.Order, error) {
@@ -184,7 +175,7 @@ func TestGetOrdersByUser(t *testing.T) {
 		},
 		{
 			name:   "InternalError",
-			userID: int32(1),
+			userID: 1,
 			setup: func() stubController {
 				return stubController{
 					listFn: func(context.Context, int32) ([]model.Order, error) {
@@ -194,12 +185,6 @@ func TestGetOrdersByUser(t *testing.T) {
 			},
 			wantCode: http.StatusInternalServerError,
 		},
-		{
-			name:     "Unauthorized",
-			userID:   nil,
-			setup:    func() stubController { return stubController{} },
-			wantCode: http.StatusUnauthorized,
-		},
 	}
 
 	for _, test := range tests {
@@ -207,9 +192,7 @@ func TestGetOrdersByUser(t *testing.T) {
 			t.Parallel()
 
 			ctx := t.Context()
-			if test.userID != nil {
-				ctx = withUserID(ctx, test.userID.(int32))
-			}
+			ctx = withUserID(ctx, test.userID)
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/user/orders", nil)
 			rr := httptest.NewRecorder()

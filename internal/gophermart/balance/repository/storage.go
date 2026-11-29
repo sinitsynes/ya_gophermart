@@ -2,6 +2,8 @@ package repository
 
 import (
 	"context"
+	"errors"
+	"strconv"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -9,6 +11,8 @@ import (
 	"github.com/sinitsynes/ya_gophermart/internal/gophermart/balance/model"
 	"github.com/sinitsynes/ya_gophermart/internal/gophermart/balance/repository/sqlc"
 )
+
+var ErrInsufficientFunds = errors.New("insufficient funds")
 
 type Storage struct {
 	pool    *pgxpool.Pool
@@ -52,7 +56,27 @@ func (s *Storage) GetWithdrawalsByUser(ctx context.Context, userID int32) ([]mod
 	return result, nil
 }
 
-func (s *Storage) CreateWithdrawal(ctx context.Context, userID int32, order string, sum float32) error {
-	err := s.queries.CreateWithdrawal(ctx, sqlc.CreateWithdrawalParams{UserID: userID, Number: order, Sum: sum})
-	return mapError(err)
+func (s *Storage) CreateWithdrawal(ctx context.Context, userID int32, order string, sum float64) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return mapError(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	q := sqlc.New(tx)
+	err = q.LockUserBalance(ctx, strconv.Itoa(int(userID)))
+	if err != nil {
+		return mapError(err)
+	}
+	current, err := q.GetBalanceByUser(ctx, userID)
+	if err != nil {
+		return mapError(err)
+	}
+	if current.Current < sum {
+		return ErrInsufficientFunds
+	}
+	err = q.CreateWithdrawal(ctx, sqlc.CreateWithdrawalParams{UserID: userID, Number: order, Sum: sum})
+	if err != nil {
+		return mapError(err)
+	}
+	return tx.Commit(ctx)
 }

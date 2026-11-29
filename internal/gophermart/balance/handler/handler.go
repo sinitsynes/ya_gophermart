@@ -15,9 +15,9 @@ import (
 )
 
 type Controller interface {
-	CreateWithdrawal(context.Context, int32, string, float32) error
-	GetBalanceByUser(context.Context, int32) (model.Balance, error)
-	GetWithdrawalsByUser(context.Context, int32) ([]model.Withdrawal, error)
+	CreateWithdrawal(ctx context.Context, userID int32, order string, sum float64) error
+	GetBalanceByUser(ctx context.Context, userID int32) (model.Balance, error)
+	GetWithdrawalsByUser(ctx context.Context, userID int32) ([]model.Withdrawal, error)
 }
 
 type Handler struct {
@@ -30,7 +30,15 @@ func NewHandler(c Controller, logger *slog.Logger) *Handler {
 }
 
 func (h *Handler) CreateWithdrawal(w http.ResponseWriter, r *http.Request) {
-	bodyBytes, _ := io.ReadAll(r.Body)
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "Ошибка чтения тела запроса", http.StatusBadRequest)
+		return
+	}
 	input := new(model.Withdrawal)
 	if errUnmarshal := json.Unmarshal(bodyBytes, input); errUnmarshal != nil {
 		http.Error(w, "Ошибка декодирования запроса", http.StatusBadRequest)
@@ -47,9 +55,9 @@ func (h *Handler) CreateWithdrawal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.c.CreateWithdrawal(ctx, currentUserID, input.Order, input.Sum); err != nil {
+	if createrErr := h.c.CreateWithdrawal(ctx, currentUserID, input.Order, input.Sum); createrErr != nil {
 		switch {
-		case errors.Is(err, service.ErrInsufficientFunds):
+		case errors.Is(createrErr, service.ErrInsufficientFunds):
 			http.Error(w, "Недостаточно средств", http.StatusPaymentRequired)
 		default:
 			http.Error(w, "Ошибка создания списания", http.StatusInternalServerError)

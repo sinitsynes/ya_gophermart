@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -42,10 +43,12 @@ type accrualJob struct {
 
 type AccrualRepository interface {
 	UpdateOrdersAccrual(context.Context, []model.UpdateOrder) error
+	GetPendingOrders(context.Context) ([]model.Order, error)
 }
 
 type AccrualService struct {
 	repo        AccrualRepository
+	logger      *slog.Logger
 	client      *http.Client
 	accrualURL  string
 	inboxCh     chan accrualJob
@@ -54,7 +57,7 @@ type AccrualService struct {
 	pausedUntil time.Time
 }
 
-func NewAccrualService(repo AccrualRepository, url string) *AccrualService {
+func NewAccrualService(repo AccrualRepository, url string, logger *slog.Logger) *AccrualService {
 	return &AccrualService{
 		repo: repo,
 		client: &http.Client{
@@ -67,18 +70,31 @@ func NewAccrualService(repo AccrualRepository, url string) *AccrualService {
 		accrualURL: strings.TrimRight(url, "/"),
 		inboxCh:    make(chan accrualJob, inboxSize),
 		outboxCh:   make(chan model.UpdateOrder, updateBatchSize),
+		logger:     logger,
 	}
 }
 
 func (a *AccrualService) Start(ctx context.Context) {
+	pendingOrders, err := a.repo.GetPendingOrders(ctx)
+	if err != nil {
+		a.logger.ErrorContext(ctx, "failed to load pending orders", "error", err)
+	} else {
+		for _, order := range pendingOrders {
+			a.EnqueueOrder(ctx, order.ID, order.Number)
+		}
+	}
 	for range workers {
 		go a.work(ctx)
 	}
 	go a.flushLoop(ctx)
 }
 
-func (a *AccrualService) EnqueueOrder(orderID int32, orderNumber string) {
-	a.inboxCh <- accrualJob{orderID: orderID, orderNumber: orderNumber}
+func (a *AccrualService) EnqueueOrder(ctx context.Context, orderID int32, orderNumber string) {
+	select {
+	case a.inboxCh <- accrualJob{orderID: orderID, orderNumber: orderNumber}:
+	case <-ctx.Done():
+		return
+	}
 }
 
 func (a *AccrualService) processNumber(ctx context.Context, job accrualJob) {
@@ -107,7 +123,7 @@ func (a *AccrualService) processNumber(ctx context.Context, job accrualJob) {
 			}
 		}
 
-		status := model.ParseOrderStatus(accrual.Status)
+		status := model.AccrualStatusToOrderStatus(accrual.Status)
 		update := model.UpdateOrder{
 			ID:      job.orderID,
 			Number:  job.orderNumber,
@@ -163,7 +179,11 @@ func (a *AccrualService) flushLoop(ctx context.Context) {
 		if len(buffer) == 0 {
 			return
 		}
-		_ = a.repo.UpdateOrdersAccrual(ctx, buffer)
+		err := a.repo.UpdateOrdersAccrual(ctx, buffer)
+		if err != nil {
+			a.logger.ErrorContext(ctx, "failed to update orders accrual", "error", err)
+			return
+		}
 		buffer = buffer[:0]
 	}
 
@@ -214,7 +234,7 @@ func (a *AccrualService) fetchOrderAccrual(ctx context.Context, orderNumber stri
 	case http.StatusNoContent:
 		return nil, errNoContent
 	case http.StatusTooManyRequests:
-		return nil, &rateLimitError{retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
+		return nil, &rateLimitError{retryAfter: a.parseRetryAfter(resp.Header.Get("Retry-After"))}
 	default:
 		_, _ = io.Copy(io.Discard, resp.Body)
 		return nil, fmt.Errorf("accrual unexpected status %d", resp.StatusCode)
@@ -241,12 +261,13 @@ func (a *AccrualService) waitIfRateLimited(ctx context.Context) error {
 	return nil
 }
 
-func parseRetryAfter(v string) time.Duration {
+func (a *AccrualService) parseRetryAfter(v string) time.Duration {
 	if v == "" {
 		return defaultRetryAfter
 	}
 	seconds, err := strconv.Atoi(v)
 	if err != nil || seconds < 0 {
+		a.logger.Error("invalid retry after", "value", v)
 		return defaultRetryAfter
 	}
 	return time.Duration(seconds) * time.Second

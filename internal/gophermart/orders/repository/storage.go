@@ -91,6 +91,25 @@ func (s *Storage) GetOrderByNumber(ctx context.Context, orderNumber string) (mod
 	}, nil
 }
 
+func (s *Storage) GetPendingOrders(ctx context.Context) ([]model.Order, error) {
+	orders, err := s.queries.GetPendingOrders(ctx)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	var result []model.Order
+	for _, order := range orders {
+		result = append(result, model.Order{
+			ID:         order.ID,
+			UserID:     order.UserID,
+			Number:     order.Number,
+			Status:     model.OrderStatus(order.Status),
+			Accrual:    order.Accrual,
+			UploadedAt: order.UploadedAt,
+		})
+	}
+	return result, nil
+}
+
 func (s *Storage) UpdateOrdersAccrual(ctx context.Context, processed []model.UpdateOrder) error {
 	if len(processed) == 0 {
 		return nil
@@ -98,7 +117,7 @@ func (s *Storage) UpdateOrdersAccrual(ctx context.Context, processed []model.Upd
 
 	ids := make([]int32, len(processed))
 	statuses := make([]int32, len(processed))
-	accruals := make([]float32, len(processed))
+	accruals := make([]float64, len(processed))
 	hasAccrual := make([]bool, len(processed))
 
 	for i, order := range processed {

@@ -57,7 +57,7 @@ type GetOrderByNumberRow struct {
 	UserID     int32
 	Number     string
 	Status     int32
-	Accrual    *float32
+	Accrual    *float64
 	UploadedAt time.Time
 }
 
@@ -88,7 +88,7 @@ type GetOrdersByUserRow struct {
 	UserID     int32
 	Number     string
 	Status     int32
-	Accrual    *float32
+	Accrual    *float64
 	UploadedAt time.Time
 }
 
@@ -119,13 +119,56 @@ func (q *Queries) GetOrdersByUser(ctx context.Context, userID int32) ([]GetOrder
 	return items, nil
 }
 
+const getPendingOrders = `-- name: GetPendingOrders :many
+SELECT o.id, o.user_id, o.number, o.status, oa.accrual, o.uploaded_at
+FROM orders o
+LEFT JOIN order_accruals oa ON o.id = oa.order_id
+WHERE o.status in (1, 2)
+`
+
+type GetPendingOrdersRow struct {
+	ID         int32
+	UserID     int32
+	Number     string
+	Status     int32
+	Accrual    *float64
+	UploadedAt time.Time
+}
+
+func (q *Queries) GetPendingOrders(ctx context.Context) ([]GetPendingOrdersRow, error) {
+	rows, err := q.db.Query(ctx, getPendingOrders)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetPendingOrdersRow
+	for rows.Next() {
+		var i GetPendingOrdersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Number,
+			&i.Status,
+			&i.Accrual,
+			&i.UploadedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateOrderAccruals = `-- name: UpdateOrderAccruals :exec
 UPDATE order_accruals AS oa
 SET accrual = CASE WHEN upd.has_accrual THEN upd.accrual ELSE oa.accrual END
 FROM (
     SELECT
         UNNEST($1::int[]) AS order_id,
-        UNNEST($2::real[]) AS accrual,
+        UNNEST($2::numeric[]) AS accrual,
         UNNEST($3::boolean[]) AS has_accrual
 ) AS upd
 WHERE oa.order_id = upd.order_id
@@ -133,7 +176,7 @@ WHERE oa.order_id = upd.order_id
 
 type UpdateOrderAccrualsParams struct {
 	OrderIds   []int32
-	Accruals   []float32
+	Accruals   []float64
 	HasAccrual []bool
 }
 

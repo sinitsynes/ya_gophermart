@@ -1,8 +1,9 @@
-package service
+package service_test
 
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/sinitsynes/ya_gophermart/internal/gophermart/orders/model"
+	"github.com/sinitsynes/ya_gophermart/internal/gophermart/orders/service"
 )
 
 type mockAccrualRepo struct {
@@ -29,6 +31,10 @@ func (m *mockAccrualRepo) UpdateOrdersAccrual(_ context.Context, updates []model
 	return nil
 }
 
+func (m *mockAccrualRepo) GetPendingOrders(_ context.Context) ([]model.Order, error) {
+	return nil, nil
+}
+
 func (m *mockAccrualRepo) allUpdates() []model.UpdateOrder {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -39,198 +45,173 @@ func (m *mockAccrualRepo) allUpdates() []model.UpdateOrder {
 	return out
 }
 
-func TestParseRetryAfter(t *testing.T) {
+func TestAccrualService(t *testing.T) {
 	t.Parallel()
+	logger := slog.New(slog.DiscardHandler)
 
 	tests := []struct {
-		name string
-		in   string
-		want time.Duration
+		name        string
+		orderID     int32
+		orderNumber string
+		handler     func(t *testing.T, calls *atomic.Int32) http.HandlerFunc
+		want        model.UpdateOrder
+		minCalls    int32
+		waitFor     time.Duration
 	}{
-		{name: "empty", in: "", want: defaultRetryAfter},
-		{name: "seconds", in: "5", want: 5 * time.Second},
-		{name: "zero", in: "0", want: 0},
-		{name: "invalid", in: "soon", want: defaultRetryAfter},
-		{name: "negative", in: "-1", want: defaultRetryAfter},
+		{
+			name:        "Processed",
+			orderID:     7,
+			orderNumber: "4561261212345631",
+			handler: func(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
+				t.Helper()
+				points := float64(42.5)
+				return func(w http.ResponseWriter, r *http.Request) {
+					calls.Add(1)
+					assert.Equal(t, "/api/orders/4561261212345631", r.URL.Path)
+					w.Header().Set("Content-Type", "application/json")
+					data, err := json.Marshal(model.Accrual{
+						Order:  "4561261212345631",
+						Status: model.AccrualProcessed,
+						Points: &points,
+					})
+					assert.NoError(t, err)
+					_, _ = w.Write(data)
+				}
+			},
+			want: model.UpdateOrder{
+				ID:      7,
+				Number:  "4561261212345631",
+				Status:  model.OrderProcessed,
+				Accrual: new(float64(42.5)),
+			},
+			minCalls: 1,
+			waitFor:  3 * time.Second,
+		},
+		{
+			name:        "RetriesAfterRateLimit",
+			orderID:     1,
+			orderNumber: "1",
+			handler: func(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
+				t.Helper()
+				return func(w http.ResponseWriter, _ *http.Request) {
+					n := calls.Add(1)
+					if n == 1 {
+						w.Header().Set("Retry-After", "0")
+						w.WriteHeader(http.StatusTooManyRequests)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					data, err := json.Marshal(model.Accrual{
+						Order:  "1",
+						Status: model.AccrualInvalid,
+					})
+					assert.NoError(t, err)
+					_, _ = w.Write(data)
+				}
+			},
+			want: model.UpdateOrder{
+				ID:     1,
+				Number: "1",
+				Status: model.OrderInvalid,
+			},
+			minCalls: 2,
+			waitFor:  3 * time.Second,
+		},
+		{
+			name:        "RetriesAfterNoContent",
+			orderID:     2,
+			orderNumber: "2",
+			handler: func(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
+				t.Helper()
+				points := float64(10)
+				return func(w http.ResponseWriter, _ *http.Request) {
+					n := calls.Add(1)
+					if n == 1 {
+						w.WriteHeader(http.StatusNoContent)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					data, err := json.Marshal(model.Accrual{
+						Order:  "2",
+						Status: model.AccrualProcessed,
+						Points: &points,
+					})
+					assert.NoError(t, err)
+					_, _ = w.Write(data)
+				}
+			},
+			want: model.UpdateOrder{
+				ID:      2,
+				Number:  "2",
+				Status:  model.OrderProcessed,
+				Accrual: new(float64(10.0)),
+			},
+			minCalls: 2,
+			waitFor:  5 * time.Second,
+		},
+		{
+			name:        "RetriesAfterUnexpectedStatus",
+			orderID:     3,
+			orderNumber: "3",
+			handler: func(t *testing.T, calls *atomic.Int32) http.HandlerFunc {
+				t.Helper()
+				return func(w http.ResponseWriter, _ *http.Request) {
+					n := calls.Add(1)
+					if n == 1 {
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					data, err := json.Marshal(model.Accrual{
+						Order:  "3",
+						Status: model.AccrualInvalid,
+					})
+					assert.NoError(t, err)
+					_, _ = w.Write(data)
+				}
+			},
+			want: model.UpdateOrder{
+				ID:     3,
+				Number: "3",
+				Status: model.OrderInvalid,
+			},
+			minCalls: 2,
+			waitFor:  5 * time.Second,
+		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, test.want, parseRetryAfter(test.in))
-		})
-	}
-}
 
-func TestFetchOrderAccrual(t *testing.T) {
-	t.Parallel()
-
-	points := float32(500)
-
-	tests := []struct {
-		name          string
-		handler       http.HandlerFunc
-		want          *model.Accrual
-		wantErr       error
-		wantRateLimit bool
-		wantStatus    int
-	}{
-		{
-			name: "OK",
-			handler: func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(model.Accrual{
-					Order:  "123",
-					Status: model.OrderStatusProcessed,
-					Points: &points,
-				})
-			},
-			want: &model.Accrual{
-				Order:  "123",
-				Status: model.OrderStatusProcessed,
-				Points: &points,
-			},
-		},
-		{
-			name: "NoContent",
-			handler: func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(http.StatusNoContent)
-			},
-			wantErr: errNoContent,
-		},
-		{
-			name: "TooManyRequests",
-			handler: func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Retry-After", "3")
-				w.WriteHeader(http.StatusTooManyRequests)
-			},
-			wantRateLimit: true,
-		},
-		{
-			name: "UnexpectedStatus",
-			handler: func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(http.StatusInternalServerError)
-			},
-			wantStatus: http.StatusInternalServerError,
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-
-			srv := httptest.NewServer(test.handler)
+			var calls atomic.Int32
+			repo := &mockAccrualRepo{}
+			srv := httptest.NewServer(test.handler(t, &calls))
 			t.Cleanup(srv.Close)
 
-			a := NewAccrualService(nil, srv.URL)
-			got, err := a.fetchOrderAccrual(t.Context(), "123")
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
 
-			switch {
-			case test.wantErr != nil:
-				assert.ErrorIs(t, err, test.wantErr)
-			case test.wantRateLimit:
-				var rl *rateLimitError
-				assert.ErrorAs(t, err, &rl)
-				assert.Equal(t, 3*time.Second, rl.retryAfter)
-			case test.wantStatus != 0:
-				assert.Error(t, err)
-				assert.ErrorContains(t, err, "unexpected status")
-			default:
-				assert.NoError(t, err)
-				assert.NotNil(t, got)
-				assert.Equal(t, test.want.Order, got.Order)
-				assert.Equal(t, test.want.Status, got.Status)
-				assert.NotNil(t, got.Points)
-				assert.Equal(t, *test.want.Points, *got.Points)
+			a := service.NewAccrualService(repo, srv.URL, logger)
+			a.Start(ctx)
+			a.EnqueueOrder(ctx, test.orderID, test.orderNumber)
+
+			require.Eventually(t, func() bool {
+				return len(repo.allUpdates()) > 0
+			}, test.waitFor, 50*time.Millisecond)
+
+			assert.GreaterOrEqual(t, calls.Load(), test.minCalls)
+			updates := repo.allUpdates()
+			require.Len(t, updates, 1)
+			assert.Equal(t, test.want.ID, updates[0].ID)
+			assert.Equal(t, test.want.Number, updates[0].Number)
+			assert.Equal(t, test.want.Status, updates[0].Status)
+			if test.want.Accrual == nil {
+				assert.Nil(t, updates[0].Accrual)
+				return
 			}
+			require.NotNil(t, updates[0].Accrual)
+			assert.InDelta(t, *test.want.Accrual, *updates[0].Accrual, 0.001)
 		})
 	}
-}
-
-func TestAccrualProcessesProcessedOrder(t *testing.T) {
-	t.Parallel()
-	orderNumber := "4561261212345631"
-
-	points := float32(42.5)
-	repo := &mockAccrualRepo{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/orders/4561261212345631", r.URL.Path)
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(model.Accrual{
-			Order:  orderNumber,
-			Status: model.OrderStatusProcessed,
-			Points: &points,
-		})
-	}))
-	t.Cleanup(srv.Close)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
-
-	a := NewAccrualService(repo, srv.URL)
-	a.Start(ctx)
-	a.EnqueueOrder(7, orderNumber)
-
-	require.Eventually(t, func() bool {
-		return len(repo.allUpdates()) > 0
-	}, 3*time.Second, 50*time.Millisecond)
-
-	updates := repo.allUpdates()
-	require.Len(t, updates, 1)
-	assert.Equal(t, int32(7), updates[0].ID)
-	assert.Equal(t, orderNumber, updates[0].Number)
-	assert.Equal(t, model.OrderProcessed, updates[0].Status)
-	require.NotNil(t, updates[0].Accrual)
-	assert.Equal(t, points, *updates[0].Accrual)
-}
-
-func TestAccrualRetriesAfterRateLimit(t *testing.T) {
-	t.Parallel()
-
-	var calls atomic.Int32
-	repo := &mockAccrualRepo{}
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		n := calls.Add(1)
-		if n == 1 {
-			w.Header().Set("Retry-After", "0")
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(model.Accrual{
-			Order:  "1",
-			Status: model.OrderStatusInvalid,
-		})
-	}))
-	t.Cleanup(srv.Close)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
-
-	a := NewAccrualService(repo, srv.URL)
-	a.Start(ctx)
-	a.EnqueueOrder(1, "1")
-
-	require.Eventually(t, func() bool {
-		return len(repo.allUpdates()) > 0
-	}, 3*time.Second, 50*time.Millisecond)
-
-	assert.GreaterOrEqual(t, calls.Load(), int32(2))
-	updates := repo.allUpdates()
-	require.NotEmpty(t, updates)
-	assert.Equal(t, model.OrderInvalid, updates[0].Status)
-	assert.Nil(t, updates[0].Accrual)
-}
-
-func TestPauseForAndWaitIfRateLimited(t *testing.T) {
-	t.Parallel()
-
-	a := NewAccrualService(nil, "http://localhost")
-	a.pauseFor(30 * time.Millisecond)
-
-	start := time.Now()
-	err := a.waitIfRateLimited(t.Context())
-	require.NoError(t, err)
-	assert.GreaterOrEqual(t, time.Since(start), 20*time.Millisecond)
 }

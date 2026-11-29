@@ -2,7 +2,7 @@ package repository_test
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"testing"
 
@@ -25,18 +25,23 @@ var (
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+
 	newCtr, err := testutil.NewPostgresContainer(ctx, "gophermart")
 	if err != nil {
-		log.Fatal(err)
+		logger.Error(err.Error())
+		os.Exit(1)
 	}
 	pgCtr = newCtr
 	dsn, err := testutil.ConnectionString(ctx, pgCtr)
 	if err != nil {
-		log.Fatal(err)
+		logger.Error(err.Error())
+		os.Exit(1)
 	}
 	pool, err = pgxpool.New(ctx, dsn)
 	if err != nil {
-		log.Fatal(err)
+		logger.Error(err.Error())
+		os.Exit(1)
 	}
 
 	code := m.Run()

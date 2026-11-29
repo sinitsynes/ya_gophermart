@@ -2,7 +2,7 @@ package repository_test
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"os"
 	"testing"
 
@@ -27,18 +27,22 @@ var (
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	newCtr, err := testutil.NewPostgresContainer(ctx, "gophermart")
 	if err != nil {
-		log.Fatal(err)
+		logger.Error(err.Error())
+		os.Exit(1)
 	}
 	pgCtr = newCtr
 	dsn, err := testutil.ConnectionString(ctx, pgCtr)
 	if err != nil {
-		log.Fatal(err)
+		logger.Error(err.Error())
+		os.Exit(1)
 	}
 	pool, err = pgxpool.New(ctx, dsn)
 	if err != nil {
-		log.Fatal(err)
+		logger.Error(err.Error())
+		os.Exit(1)
 	}
 
 	code := m.Run()
@@ -53,7 +57,7 @@ func createUser(t *testing.T) int32 {
 	return user.ID
 }
 
-func seedAccrual(t *testing.T, userID int32, points float32) {
+func seedAccrual(t *testing.T, userID int32, points float64) {
 	t.Helper()
 	orders := ordersRepo.NewStorage(pool)
 	order, err := orders.CreateOrder(t.Context(), ordersModel.CreateOrder{
@@ -63,11 +67,10 @@ func seedAccrual(t *testing.T, userID int32, points float32) {
 	})
 	require.NoError(t, err)
 
-	accrual := points
 	require.NoError(t, orders.UpdateOrdersAccrual(t.Context(), []ordersModel.UpdateOrder{{
 		ID:      order.ID,
 		Status:  ordersModel.OrderProcessed,
-		Accrual: &accrual,
+		Accrual: &points,
 	}}))
 }
 
@@ -82,7 +85,7 @@ func TestGetBalanceByUser(t *testing.T) { //nolint:paralleltest
 	}{
 		{
 			name: "Empty",
-			setup: func(t *testing.T) int32 {
+			setup: func(t *testing.T) int32 { //nolint:gocritic
 				return createUser(t)
 			},
 			want: model.Balance{Current: 0, Withdrawn: 0},
@@ -119,19 +122,31 @@ func TestCreateWithdrawal(t *testing.T) { //nolint:paralleltest
 	repo := repository.NewStorage(pool)
 
 	tests := []struct {
-		name  string
-		setup func(t *testing.T) (userID int32, order string, sum float32)
-		want  model.Withdrawal
+		name    string
+		setup   func(t *testing.T) (userID int32, order string, sum float64)
+		want    model.Withdrawal
+		wantErr error
 	}{
 		{
 			name: "OK",
-			setup: func(t *testing.T) (int32, string, float32) {
-				return createUser(t), "4561261212345632", 15.5
+			setup: func(t *testing.T) (int32, string, float64) {
+				userID := createUser(t)
+				seedAccrual(t, userID, 100)
+				return userID, "4561261212345632", 15.5
 			},
 			want: model.Withdrawal{
 				Order: "4561261212345632",
 				Sum:   15.5,
 			},
+		},
+		{
+			name: "InsufficientFunds",
+			setup: func(t *testing.T) (int32, string, float64) {
+				userID := createUser(t)
+				seedAccrual(t, userID, 10)
+				return userID, "4561261212345632", 40
+			},
+			wantErr: repository.ErrInsufficientFunds,
 		},
 	}
 
@@ -143,13 +158,18 @@ func TestCreateWithdrawal(t *testing.T) { //nolint:paralleltest
 			})
 
 			userID, order, sum := test.setup(t)
-			require.NoError(t, repo.CreateWithdrawal(ctx, userID, order, sum))
+			err := repo.CreateWithdrawal(ctx, userID, order, sum)
+			if test.wantErr != nil {
+				require.ErrorIs(t, err, test.wantErr)
+				return
+			}
+			require.NoError(t, err)
 
 			list, err := repo.GetWithdrawalsByUser(ctx, userID)
 			require.NoError(t, err)
 			require.Len(t, list, 1)
-			assert.Equal(t, test.want.Order, list[0].Order)
-			assert.Equal(t, test.want.Sum, list[0].Sum)
+			assert.InDelta(t, test.want.Order, list[0].Order, 0.001)
+			assert.InDelta(t, test.want.Sum, list[0].Sum, 0.001)
 			assert.False(t, list[0].ProcessedAt.IsZero())
 		})
 	}
@@ -168,7 +188,7 @@ func TestGetWithdrawalsByUser(t *testing.T) { //nolint:paralleltest
 	}{
 		{
 			name: "NotFound",
-			setup: func(t *testing.T) int32 {
+			setup: func(t *testing.T) int32 { //nolint:gocritic
 				return createUser(t)
 			},
 			wantErr: repoErr.ErrNotFound,
@@ -177,6 +197,7 @@ func TestGetWithdrawalsByUser(t *testing.T) { //nolint:paralleltest
 			name: "OrderedByProcessedAtDesc",
 			setup: func(t *testing.T) int32 {
 				userID := createUser(t)
+				seedAccrual(t, userID, 100)
 				require.NoError(t, repo.CreateWithdrawal(ctx, userID, "4561261212345632", 10))
 				require.NoError(t, repo.CreateWithdrawal(ctx, userID, "4561261212345640", 20))
 				return userID

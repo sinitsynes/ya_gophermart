@@ -13,17 +13,19 @@ SELECT
             FROM order_withdrawals w
             WHERE w.user_id = @user_id
         ), 0)
-    )::real AS current,
+    )::NUMERIC(15, 2) AS current,
     COALESCE((
         SELECT SUM(w.sum)
         FROM order_withdrawals w
         WHERE w.user_id = @user_id
-    ), 0)::real AS withdrawn;
+    ), 0)::NUMERIC(15, 2) AS withdrawn;
 
 -- name: CreateWithdrawal :exec
 INSERT INTO order_withdrawals (user_id, number, sum)
 VALUES (@user_id, @number, @sum);
 
+-- name: LockUserBalance :exec
+SELECT pg_advisory_xact_lock(hashtextextended('balance:' || @user_id::text, 0));
 
 -- name: GetWithdrawalsByUser :many
 SELECT id, user_id, number, sum, processed_at
