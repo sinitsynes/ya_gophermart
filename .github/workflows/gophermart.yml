@@ -1,4 +1,4 @@
-name: gophermart
+name: go vet test
 
 on:
   pull_request:
@@ -11,4 +11,4 @@ permissions:
 
 jobs:
   autotests:
-    uses: practicum-resources/workflows/.github/workflows/gophermarttest.yaml@v1
+    uses: practicum-go-resources/workflows/.github/workflows/statictest.yaml@v1
