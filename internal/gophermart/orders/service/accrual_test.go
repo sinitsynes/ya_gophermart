@@ -194,7 +194,7 @@ func TestAccrualService(t *testing.T) {
 
 			a := service.NewAccrualService(repo, srv.URL, logger)
 			a.Start(ctx)
-			a.EnqueueOrder(ctx, test.orderID, test.orderNumber)
+			a.EnqueueOrder(test.orderID, test.orderNumber)
 
 			require.Eventually(t, func() bool {
 				return len(repo.allUpdates()) > 0

@@ -3,7 +3,10 @@ package repository
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sinitsynes/ya_gophermart/internal/infra/db"
 
 	repoErr "github.com/sinitsynes/ya_gophermart/internal/err/repository"
 	"github.com/sinitsynes/ya_gophermart/internal/gophermart/orders/model"
@@ -32,12 +35,16 @@ func (s *Storage) GetOrdersByUserID(ctx context.Context, userID int32) ([]model.
 	}
 	results := make([]model.Order, len(orders))
 	for i, order := range orders {
+		accrual, floatErr := db.FloatFromNumeric(order.Accrual)
+		if floatErr != nil {
+			return nil, floatErr
+		}
 		results[i] = model.Order{
 			ID:         order.ID,
 			UserID:     order.UserID,
 			Number:     order.Number,
 			Status:     model.OrderStatus(order.Status),
-			Accrual:    order.Accrual,
+			Accrual:    accrual,
 			UploadedAt: order.UploadedAt,
 		}
 	}
@@ -81,12 +88,16 @@ func (s *Storage) GetOrderByNumber(ctx context.Context, orderNumber string) (mod
 	if err != nil {
 		return model.Order{}, mapError(err)
 	}
+	accrual, err := db.FloatFromNumeric(order.Accrual)
+	if err != nil {
+		return model.Order{}, err
+	}
 	return model.Order{
 		ID:         order.ID,
 		UserID:     order.UserID,
 		Number:     order.Number,
 		Status:     model.OrderStatus(order.Status),
-		Accrual:    order.Accrual,
+		Accrual:    accrual,
 		UploadedAt: order.UploadedAt,
 	}, nil
 }
@@ -98,12 +109,16 @@ func (s *Storage) GetPendingOrders(ctx context.Context) ([]model.Order, error) {
 	}
 	var result []model.Order
 	for _, order := range orders {
+		accrual, floatErr := db.FloatFromNumeric(order.Accrual)
+		if floatErr != nil {
+			return nil, floatErr
+		}
 		result = append(result, model.Order{
 			ID:         order.ID,
 			UserID:     order.UserID,
 			Number:     order.Number,
 			Status:     model.OrderStatus(order.Status),
-			Accrual:    order.Accrual,
+			Accrual:    accrual,
 			UploadedAt: order.UploadedAt,
 		})
 	}
@@ -117,14 +132,18 @@ func (s *Storage) UpdateOrdersAccrual(ctx context.Context, processed []model.Upd
 
 	ids := make([]int32, len(processed))
 	statuses := make([]int32, len(processed))
-	accruals := make([]float64, len(processed))
+	accruals := make([]pgtype.Numeric, len(processed))
 	hasAccrual := make([]bool, len(processed))
 
 	for i, order := range processed {
+		accrual, accrualErr := db.NumericFromFloat(*order.Accrual)
+		if accrualErr != nil {
+			return accrualErr
+		}
 		ids[i] = order.ID
 		statuses[i] = model.OrderStatusToInt32(order.Status)
 		if order.Accrual != nil {
-			accruals[i] = *order.Accrual
+			accruals[i] = accrual
 			hasAccrual[i] = true
 		}
 	}

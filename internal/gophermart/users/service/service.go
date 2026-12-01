@@ -20,6 +20,8 @@ var (
 	ErrInvalidToken       = errors.New("invalid token")
 )
 
+const TokenExpiration = 24 * time.Hour
+
 type Claims struct {
 	jwt.RegisteredClaims
 
@@ -50,7 +52,11 @@ func (s *Service) CreateUser(ctx context.Context, userIn model.UserInput) (model
 }
 
 func (s *Service) GetUserByLogin(ctx context.Context, login string) (model.User, error) {
-	return s.repo.GetUserByLogin(ctx, login)
+	user, err := s.repo.GetUserByLogin(ctx, login)
+	if err != nil {
+		return model.User{}, ErrInvalidCredentials
+	}
+	return user, nil
 }
 
 func (s *Service) Login(ctx context.Context, login string, password string) (string, error) {
@@ -67,10 +73,8 @@ func (s *Service) Login(ctx context.Context, login string, password string) (str
 
 func (s *Service) generateToken(user model.User, secretKey config.AuthSecretKey) (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
-		},
-		Login: user.Login,
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(TokenExpiration)),
+		Login:     user.Login,
 	})
 	tokenString, err := token.SignedString([]byte(secretKey))
 	if err != nil {

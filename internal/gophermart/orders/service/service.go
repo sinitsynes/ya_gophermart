@@ -46,7 +46,7 @@ func (s *Service) CreateOrder(ctx context.Context, order model.CreateOrder) (mod
 		}
 		return model.Order{}, err
 	}
-	go s.accrualService.EnqueueOrder(context.Background(), created.ID, created.Number)
+	s.accrualService.EnqueueOrder(created.ID, created.Number)
 	return created, nil
 }
 

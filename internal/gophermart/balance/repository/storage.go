@@ -7,6 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/sinitsynes/ya_gophermart/internal/infra/db"
+
 	repoErr "github.com/sinitsynes/ya_gophermart/internal/err/repository"
 	"github.com/sinitsynes/ya_gophermart/internal/gophermart/balance/model"
 	"github.com/sinitsynes/ya_gophermart/internal/gophermart/balance/repository/sqlc"
@@ -31,9 +33,17 @@ func (s *Storage) GetBalanceByUser(ctx context.Context, userID int32) (model.Bal
 	if err != nil {
 		return model.Balance{}, mapError(err)
 	}
+	current, err := db.FloatFromNumeric(row.Current)
+	if err != nil {
+		return model.Balance{}, mapError(err)
+	}
+	withdrawn, err := db.FloatFromNumeric(row.Withdrawn)
+	if err != nil {
+		return model.Balance{}, mapError(err)
+	}
 	return model.Balance{
-		Current:   row.Current,
-		Withdrawn: row.Withdrawn,
+		Current:   *current,
+		Withdrawn: *withdrawn,
 	}, nil
 }
 
@@ -46,10 +56,15 @@ func (s *Storage) GetWithdrawalsByUser(ctx context.Context, userID int32) ([]mod
 		return nil, repoErr.ErrNotFound
 	}
 	result := make([]model.Withdrawal, len(rows))
+
 	for i, row := range rows {
+		sum, floatErr := db.FloatFromNumeric(row.Sum)
+		if floatErr != nil {
+			return nil, mapError(floatErr)
+		}
 		result[i] = model.Withdrawal{
 			Order:       row.Number,
-			Sum:         row.Sum,
+			Sum:         *sum,
 			ProcessedAt: row.ProcessedAt,
 		}
 	}
@@ -71,10 +86,18 @@ func (s *Storage) CreateWithdrawal(ctx context.Context, userID int32, order stri
 	if err != nil {
 		return mapError(err)
 	}
-	if current.Current < sum {
+	balance, err := current.Current.Float64Value()
+	if err != nil {
+		return err
+	}
+	sumNumeric, err := db.NumericFromFloat(sum)
+	if err != nil {
+		return err
+	}
+	if !balance.Valid || balance.Float64 < sum {
 		return ErrInsufficientFunds
 	}
-	err = q.CreateWithdrawal(ctx, sqlc.CreateWithdrawalParams{UserID: userID, Number: order, Sum: sum})
+	err = q.CreateWithdrawal(ctx, sqlc.CreateWithdrawalParams{UserID: userID, Number: order, Sum: sumNumeric})
 	if err != nil {
 		return mapError(err)
 	}

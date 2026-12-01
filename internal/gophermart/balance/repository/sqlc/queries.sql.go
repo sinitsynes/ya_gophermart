@@ -7,6 +7,8 @@ package sqlc
 
 import (
 	"context"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createWithdrawal = `-- name: CreateWithdrawal :exec
@@ -17,7 +19,7 @@ VALUES ($1, $2, $3)
 type CreateWithdrawalParams struct {
 	UserID int32
 	Number string
-	Sum    float64
+	Sum    pgtype.Numeric
 }
 
 func (q *Queries) CreateWithdrawal(ctx context.Context, arg CreateWithdrawalParams) error {
@@ -49,8 +51,8 @@ SELECT
 `
 
 type GetBalanceByUserRow struct {
-	Current   float64
-	Withdrawn float64
+	Current   pgtype.Numeric
+	Withdrawn pgtype.Numeric
 }
 
 func (q *Queries) GetBalanceByUser(ctx context.Context, userID int32) (GetBalanceByUserRow, error) {

@@ -80,7 +80,7 @@ func (a *AccrualService) Start(ctx context.Context) {
 		a.logger.ErrorContext(ctx, "failed to load pending orders", "error", err)
 	} else {
 		for _, order := range pendingOrders {
-			a.EnqueueOrder(ctx, order.ID, order.Number)
+			a.EnqueueOrder(order.ID, order.Number)
 		}
 	}
 	for range workers {
@@ -89,11 +89,14 @@ func (a *AccrualService) Start(ctx context.Context) {
 	go a.flushLoop(ctx)
 }
 
-func (a *AccrualService) EnqueueOrder(ctx context.Context, orderID int32, orderNumber string) {
+func (a *AccrualService) EnqueueOrder(orderID int32, orderNumber string) {
 	select {
 	case a.inboxCh <- accrualJob{orderID: orderID, orderNumber: orderNumber}:
-	case <-ctx.Done():
-		return
+	default:
+		a.logger.Warn("accrual inbox full, order dropped",
+			"order_id", orderID,
+			"order_number", orderNumber,
+		)
 	}
 }
 

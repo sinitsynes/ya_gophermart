@@ -6,12 +6,14 @@ package sqlc
 
 import (
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type OrderWithdrawal struct {
 	ID          int32
 	UserID      int32
 	Number      string
-	Sum         float64
+	Sum         pgtype.Numeric
 	ProcessedAt time.Time
 }

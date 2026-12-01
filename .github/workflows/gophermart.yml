@@ -1,0 +1,14 @@
+name: gophermart
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  autotests:
+    uses: practicum-resources/workflows/.github/workflows/gophermarttest.yaml@v1

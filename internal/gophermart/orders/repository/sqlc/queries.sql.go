@@ -8,6 +8,8 @@ package sqlc
 import (
 	"context"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const createOrder = `-- name: CreateOrder :one
@@ -57,7 +59,7 @@ type GetOrderByNumberRow struct {
 	UserID     int32
 	Number     string
 	Status     int32
-	Accrual    *float64
+	Accrual    pgtype.Numeric
 	UploadedAt time.Time
 }
 
@@ -88,7 +90,7 @@ type GetOrdersByUserRow struct {
 	UserID     int32
 	Number     string
 	Status     int32
-	Accrual    *float64
+	Accrual    pgtype.Numeric
 	UploadedAt time.Time
 }
 
@@ -131,7 +133,7 @@ type GetPendingOrdersRow struct {
 	UserID     int32
 	Number     string
 	Status     int32
-	Accrual    *float64
+	Accrual    pgtype.Numeric
 	UploadedAt time.Time
 }
 
@@ -176,7 +178,7 @@ WHERE oa.order_id = upd.order_id
 
 type UpdateOrderAccrualsParams struct {
 	OrderIds   []int32
-	Accruals   []float64
+	Accruals   []pgtype.Numeric
 	HasAccrual []bool
 }
 

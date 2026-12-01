@@ -97,7 +97,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Неверный логин", http.StatusUnauthorized)
 		default:
 			h.logger.ErrorContext(ctx, "auth error", "err", authErr)
-			http.Error(w, "Ошибка аутентификации", http.StatusUnauthorized)
+			http.Error(w, "Неверный логин", http.StatusUnauthorized)
 		}
 		return
 	}
